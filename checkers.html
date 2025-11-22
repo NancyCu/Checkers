@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ChatGPT Checkers</title>
+  <style>
+    body {
+      background: #111;
+      color: #eee;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 {
+      margin: 10px 0;
+      font-size: 1.6rem;
+    }
+
+    #status {
+      margin-bottom: 15px;
+      font-size: 1rem;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(8, 70px);
+      grid-template-rows: repeat(8, 70px);
+      border: 4px solid #555;
+      box-shadow: 0 0 20px rgba(0,0,0,0.7);
+    }
+
+    .square {
+      position: relative;
+      width: 70px;
+      height: 70px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease;
+      user-select: none;
+    }
+
+    .light {
+      background: #f2d7b5;
+    }
+
+    .dark {
+      background: #8b4513;
+    }
+
+    .square.highlight-move {
+      outline: 3px solid #ffeb3b;
+      box-shadow: 0 0 10px #ffeb3b;
+    }
+
+    .square.selected {
+      outline: 3px solid #00e5ff;
+      box-shadow: 0 0 10px #00e5ff;
+    }
+
+    .piece {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 1.2rem;
+      border: 3px solid rgba(255,255,255,0.2);
+    }
+
+    .piece.red {
+      background: radial-gradient(circle at 30% 30%, #ff8a80, #c62828);
+    }
+
+    .piece.black {
+      background: radial-gradient(circle at 30% 30%, #eeeeee, #424242);
+    }
+
+    .piece.king::after {
+      content: "K";
+      color: #ffd600;
+      text-shadow: 0 0 5px #000;
+    }
+
+    #controls {
+      margin-top: 15px;
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      padding: 8px 14px;
+      font-size: 0.95rem;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      background: #2196f3;
+      color: white;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.1s ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+      background: #1e88e5;
+    }
+
+    button:active {
+      transform: translateY(0);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body>
+  <h1>Checkers for Michael & Daniel</h1>
+  <div id="status"></div>
+  <div id="board"></div>
+  <div id="controls">
+    <button id="resetBtn">New Game</button>
+  </div>
+
+  <script>
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const resetBtn = document.getElementById("resetBtn");
+
+    // r = red (top, moves down), b = black (bottom, moves up)
+    let board;
+    let currentPlayer;
+    let selected = null; // {row, col}
+    let validMoves = []; // [{from, to, capture}]
+    
+    function initBoard() {
+      board = Array.from({ length: 8 }, () => Array(8).fill(null));
+
+      // Place red pieces (rows 0–2 on dark squares)
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 8; col++) {
+          if ((row + col) % 2 === 1) {
+            board[row][col] = { player: "r", king: false };
+          }
+        }
+      }
+
+      // Place black pieces (rows 5–7 on dark squares)
+      for (let row = 5; row < 8; row++) {
+        for (let col = 0; col < 8; col++) {
+          if ((row + col) % 2 === 1) {
+            board[row][col] = { player: "b", king: false };
+          }
+        }
+      }
+
+      currentPlayer = "r"; // red starts
+      selected = null;
+      validMoves = [];
+      renderBoard();
+      updateStatus();
+    }
+
+    function updateStatus(message) {
+      const playerName = currentPlayer === "r" ? "Red" : "Black";
+      if (message) {
+        statusEl.textContent = message;
+      } else {
+        statusEl.textContent = `Current turn: ${playerName}`;
+      }
+    }
+
+    function renderBoard() {
+      boardEl.innerHTML = "";
+      for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 8; col++) {
+          const square = document.createElement("div");
+          square.classList.add("square");
+          square.dataset.row = row;
+          square.dataset.col = col;
+          const isDark = (row + col) % 2 === 1;
+          square.classList.add(isDark ? "dark" : "light");
+
+          // highlight selection
+          if (selected && selected.row === row && selected.col === col) {
+            square.classList.add("selected");
+          }
+
+          // highlight valid target moves
+          const isMoveTarget = validMoves.some(
+            mv => mv.to.row === row && mv.to.col === col
+          );
+          if (isMoveTarget) {
+            square.classList.add("highlight-move");
+          }
+
+          const piece = board[row][col];
+          if (piece) {
+            const pieceEl = document.createElement("div");
+            pieceEl.classList.add("piece");
+            pieceEl.classList.add(piece.player === "r" ? "red" : "black");
+            if (piece.king) pieceEl.classList.add("king");
+            square.appendChild(pieceEl);
+          }
+
+          square.addEventListener("click", onSquareClick);
+          boardEl.appendChild(square);
+        }
+      }
+    }
+
+    function onSquareClick(e) {
+      const row = parseInt(e.currentTarget.dataset.row, 10);
+      const col = parseInt(e.currentTarget.dataset.col, 10);
+      const piece = board[row][col];
+
+      // If clicked a piece of current player, select it
+      if (piece && piece.player === currentPlayer) {
+        selected = { row, col };
+        validMoves = computeValidMoves(row, col);
+        renderBoard();
+        return;
+      }
+
+      // If clicked an empty square that is a valid move, perform move
+      if (selected && !piece) {
+        const move = validMoves.find(
+          mv => mv.to.row === row && mv.to.col === col
+        );
+        if (move) {
+          applyMove(move);
+          return;
+        }
+      }
+
+      // Otherwise, clear selection
+      selected = null;
+      validMoves = [];
+      renderBoard();
+    }
+
+    function computeValidMoves(row, col) {
+      const piece = board[row][col];
+      if (!piece) return [];
+      const moves = [];
+      const dirs = [];
+
+      // Direction of movement
+      if (piece.king || piece.player === "r") {
+        dirs.push({ dr: 1, dc1: -1, dc2: 1 });
+      }
+      if (piece.king || piece.player === "b") {
+        dirs.push({ dr: -1, dc1: -1, dc2: 1 });
+      }
+
+      for (const dir of dirs) {
+        const dr = dir.dr;
+
+        // simple moves
+        for (const dc of [dir.dc1, dir.dc2]) {
+          const r1 = row + dr;
+          const c1 = col + dc;
+          if (inBounds(r1, c1) && !board[r1][c1]) {
+            moves.push({
+              from: { row, col },
+              to: { row: r1, col: c1 },
+              capture: null
+            });
+          }
+        }
+
+        // captures
+        for (const dc of [dir.dc1, dir.dc2]) {
+          const r1 = row + dr;
+          const c1 = col + dc;
+          const r2 = row + 2 * dr;
+          const c2 = col + 2 * dc;
+
+          if (
+            inBounds(r2, c2) &&
+            board[r1][c1] &&
+            board[r1][c1].player !== piece.player &&
+            !board[r2][c2]
+          ) {
+            moves.push({
+              from: { row, col },
+              to: { row: r2, col: c2 },
+              capture: { row: r1, col: c1 }
+            });
+          }
+        }
+      }
+
+      return moves;
+    }
+
+    function inBounds(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    function applyMove(move) {
+      const { from, to, capture } = move;
+      const piece = board[from.row][from.col];
+      board[from.row][from.col] = null;
+      board[to.row][to.col] = piece;
+
+      // handle capture
+      if (capture) {
+        board[capture.row][capture.col] = null;
+      }
+
+      // kinging
+      if (!piece.king) {
+        if (piece.player === "r" && to.row === 7) {
+          piece.king = true;
+        } else if (piece.player === "b" && to.row === 0) {
+          piece.king = true;
+        }
+      }
+
+      // Switch turn
+      currentPlayer = currentPlayer === "r" ? "b" : "r";
+      selected = null;
+      validMoves = [];
+
+      renderBoard();
+      checkForWinOrStalemate();
+    }
+
+    function checkForWinOrStalemate() {
+      let redCount = 0;
+      let blackCount = 0;
+      let redHasMoves = false;
+      let blackHasMoves = false;
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const piece = board[r][c];
+          if (!piece) continue;
+          if (piece.player === "r") {
+            redCount++;
+          } else {
+            blackCount++;
+          }
+          const moves = computeValidMoves(r, c);
+          if (moves.length > 0) {
+            if (piece.player === "r") redHasMoves = true;
+            else blackHasMoves = true;
+          }
+        }
+      }
+
+      if (redCount === 0 || !redHasMoves) {
+        updateStatus("Black wins! 🎉");
+      } else if (blackCount === 0 || !blackHasMoves) {
+        updateStatus("Red wins! 🎉");
+      } else {
+        updateStatus();
+      }
+    }
+
+    resetBtn.addEventListener("click", initBoard);
+
+    // Start game
+    initBoard();
+  </script>
+</body>
+</html>
